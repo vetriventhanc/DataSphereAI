@@ -1,0 +1,17 @@
+from fastapi import APIRouter
+
+from backend.app.api.health import router as health_router
+
+from backend.app.modules.ingestion.router import (
+    router as ingestion_router
+)
+
+
+api_router = APIRouter(
+    prefix="/api/v1"
+)
+
+
+api_router.include_router(health_router)
+
+api_router.include_router(ingestion_router)
