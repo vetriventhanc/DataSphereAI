@@ -15,7 +15,8 @@ from backend.app.modules.ingestion.service import (
     ingest_dataset,
     get_all_datasets,
     get_dataset_metadata,
-    get_dataset_preview
+    get_dataset_preview,
+    analyze_dataset
 )
 
 
@@ -24,6 +25,10 @@ router = APIRouter(
     tags=["Dataset Management"]
 )
 
+
+# --------------------------------------------------
+# Upload Dataset
+# --------------------------------------------------
 
 @router.post("/upload")
 async def upload_dataset(
@@ -60,6 +65,10 @@ async def upload_dataset(
         await file.close()
 
 
+# --------------------------------------------------
+# List Datasets
+# --------------------------------------------------
+
 @router.get("/")
 async def list_datasets(
     db: Session = Depends(get_db)
@@ -73,6 +82,10 @@ async def list_datasets(
         "datasets": datasets
     }
 
+
+# --------------------------------------------------
+# Dataset Details
+# --------------------------------------------------
 
 @router.get("/{dataset_id}")
 async def dataset_details(
@@ -98,6 +111,10 @@ async def dataset_details(
     }
 
 
+# --------------------------------------------------
+# Dataset Preview
+# --------------------------------------------------
+
 @router.get("/{dataset_id}/preview")
 async def dataset_preview(
     dataset_id: str,
@@ -111,6 +128,36 @@ async def dataset_preview(
             dataset_id,
             db,
             limit
+        )
+
+        return {
+            "success": True,
+            "data": result
+        }
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        ) from error
+
+
+# --------------------------------------------------
+# Full Dataset Analysis
+# --------------------------------------------------
+
+@router.get("/{dataset_id}/analysis")
+async def dataset_analysis(
+    dataset_id: str,
+    db: Session = Depends(get_db)
+):
+
+    try:
+
+        result = analyze_dataset(
+            dataset_id,
+            db
         )
 
         return {
