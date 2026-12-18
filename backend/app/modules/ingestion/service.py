@@ -16,10 +16,10 @@ from backend.app.modules.ingestion.validators import (
     validate_dataframe
 )
 
-from backend.app.modules.ingestion.repositories.metadata_repository import (
-    save_metadata,
-    get_metadata,
-    list_metadata
+from backend.app.modules.ingestion.repositories.dataset_repository import (
+    create_dataset,
+    get_dataset,
+    list_datasets
 )
 
 
@@ -31,7 +31,6 @@ def ingest_dataset(
     file_bytes: bytes,
     db: Session
 ):
-    """Validate, store and register an uploaded dataset."""
 
     validate_file_size(file_bytes)
 
@@ -70,14 +69,10 @@ def ingest_dataset(
     }
 
     try:
+
         dataset_path.write_bytes(file_bytes)
 
-        saved_metadata = save_metadata(
-            db,
-            metadata
-        )
-
-        return saved_metadata
+        return create_dataset(db, metadata)
 
     except Exception:
         dataset_path.unlink(missing_ok=True)
@@ -88,15 +83,13 @@ def get_dataset_metadata(
     dataset_id: str,
     db: Session
 ):
-    """Retrieve dataset metadata."""
 
-    return get_metadata(db, dataset_id)
+    return get_dataset(db, dataset_id)
 
 
 def get_all_datasets(db: Session):
-    """Retrieve all registered datasets."""
 
-    return list_metadata(db)
+    return list_datasets(db)
 
 
 def get_dataset_preview(
@@ -104,12 +97,8 @@ def get_dataset_preview(
     db: Session,
     limit: int = 10
 ):
-    """Generate a preview of an uploaded dataset."""
 
-    metadata = get_metadata(
-        db,
-        dataset_id
-    )
+    metadata = get_dataset(db, dataset_id)
 
     if metadata is None:
         raise ValueError("Dataset not found.")

@@ -32,6 +32,7 @@ async def upload_dataset(
 ):
 
     try:
+
         contents = await file.read(
             100 * 1024 * 1024 + 1
         )
@@ -49,6 +50,7 @@ async def upload_dataset(
         }
 
     except ValueError as error:
+
         raise HTTPException(
             status_code=400,
             detail=str(error)
@@ -84,6 +86,7 @@ async def dataset_details(
     )
 
     if metadata is None:
+
         raise HTTPException(
             status_code=404,
             detail="Dataset not found."
@@ -103,6 +106,7 @@ async def dataset_preview(
 ):
 
     try:
+
         result = get_dataset_preview(
             dataset_id,
             db,
@@ -115,6 +119,7 @@ async def dataset_preview(
         }
 
     except ValueError as error:
+
         raise HTTPException(
             status_code=404,
             detail=str(error)

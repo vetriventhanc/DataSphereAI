@@ -1,15 +1,12 @@
 from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from backend.app.database.session import SessionLocal
 from backend.app.models.dataset import Dataset
 
 
 def serialize_dataset(dataset: Dataset) -> dict:
-    """
-    Convert SQLAlchemy Dataset model into a dictionary.
-    """
 
     return {
         "dataset_id": dataset.dataset_id,
@@ -28,10 +25,7 @@ def serialize_dataset(dataset: Dataset) -> dict:
     }
 
 
-def create_dataset(metadata: dict) -> dict:
-    """
-    Save dataset metadata into PostgreSQL.
-    """
+def create_dataset(db: Session, metadata: dict) -> dict:
 
     uploaded_at = metadata.get("uploaded_at")
 
@@ -47,63 +41,43 @@ def create_dataset(metadata: dict) -> dict:
         rows=metadata["rows"],
         columns=metadata["columns"],
         column_names=metadata["column_names"],
-        source=metadata.get("source", "local_upload"),
-        status=metadata.get("status", "active"),
+        source=metadata["source"],
+        status=metadata["status"],
         file_hash=metadata["file_hash"],
         uploaded_at=uploaded_at
     )
 
-    with SessionLocal() as session:
-
-        try:
-            session.add(dataset)
-            session.commit()
-            session.refresh(dataset)
-
-            return serialize_dataset(dataset)
-
-        except Exception:
-            session.rollback()
-            raise
-
-
-def get_dataset(dataset_id: str):
-    """
-    Retrieve one dataset from PostgreSQL.
-    """
-
-    with SessionLocal() as session:
-
-        statement = select(Dataset).where(
-            Dataset.dataset_id == dataset_id
-        )
-
-        dataset = session.execute(
-            statement
-        ).scalar_one_or_none()
-
-        if dataset is None:
-            return None
+    try:
+        db.add(dataset)
+        db.commit()
+        db.refresh(dataset)
 
         return serialize_dataset(dataset)
 
+    except Exception:
+        db.rollback()
+        raise
 
-def list_datasets() -> list:
-    """
-    Retrieve all datasets from PostgreSQL.
-    """
 
-    with SessionLocal() as session:
+def get_dataset(db: Session, dataset_id: str):
 
-        statement = select(Dataset).order_by(
-            Dataset.uploaded_at.desc()
-        )
+    dataset = db.get(Dataset, dataset_id)
 
-        datasets = session.execute(
-            statement
-        ).scalars().all()
+    if dataset is None:
+        return None
 
-        return [
-            serialize_dataset(dataset)
-            for dataset in datasets
-        ]
+    return serialize_dataset(dataset)
+
+
+def list_datasets(db: Session) -> list:
+
+    statement = select(Dataset).order_by(
+        Dataset.uploaded_at.desc()
+    )
+
+    datasets = db.scalars(statement).all()
+
+    return [
+        serialize_dataset(dataset)
+        for dataset in datasets
+    ]
