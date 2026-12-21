@@ -1,5 +1,7 @@
 import re
 import html
+import pandas as pd
+import plotly.express as px
 from io import BytesIO
 from datetime import datetime
 
@@ -21,7 +23,11 @@ from reportlab.platypus import (
 )
 
 from frontend.services.api_client import api_client
-from frontend.services.dataset_service import get_datasets
+from frontend.services.dataset_service import (
+    get_datasets,
+    get_dataset_kpis,
+    get_dataset_visualizations,
+)
 from frontend.services.dataset_context_service import build_dataset_context
 
 
@@ -572,6 +578,261 @@ st.caption(
 
 st.divider()
 
+# --------------------------------------------------
+# Executive KPI Dashboard
+# --------------------------------------------------
+
+def display_executive_kpis(dataset_id: str):
+
+    response = get_dataset_kpis(dataset_id)
+
+    if not response or response.get("success") is not True:
+        st.warning("Unable to load executive KPI metrics.")
+        return
+
+    kpis = response.get("data", {})
+
+    total_transactions = kpis.get("total_transactions", 0)
+    total_revenue = kpis.get("total_revenue")
+    average_order_value = kpis.get("average_order_value")
+    unique_products = kpis.get("unique_products")
+
+    st.subheader("📈 Executive Performance Dashboard")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    with col1:
+        st.metric(
+            label="Total Transactions",
+            value=f"{total_transactions:,}"
+        )
+
+    with col2:
+        st.metric(
+            label="Total Revenue",
+            value=(
+                f"{total_revenue:,.2f}"
+                if total_revenue is not None
+                else "N/A"
+            )
+        )
+
+    with col3:
+        st.metric(
+            label="Average Order Value",
+            value=(
+                f"{average_order_value:,.2f}"
+                if average_order_value is not None
+                else "N/A"
+            )
+        )
+
+    with col4:
+        st.metric(
+            label="Unique Products",
+            value=(
+                f"{unique_products:,}"
+                if unique_products is not None
+                else "N/A"
+            )
+        )
+
+    st.caption(
+        "Metrics are calculated directly from the complete dataset. "
+        "Currency units are not displayed because the dataset does not "
+        "specify a currency."
+    )
+
+    st.divider()
+
+# --------------------------------------------------
+# Executive Business Intelligence Charts
+# --------------------------------------------------
+
+def display_executive_visualizations(dataset_id: str):
+
+    response = get_dataset_visualizations(dataset_id)
+
+    if not response or response.get("success") is not True:
+        st.warning("Unable to load dataset visualizations.")
+        return
+
+    data = response.get("data", {})
+    available = data.get("available_charts", {})
+
+    st.subheader("📊 Business Performance Analytics")
+
+    # --------------------------------------------------
+    # Revenue Distribution
+    # --------------------------------------------------
+
+    if available.get("revenue_distribution"):
+
+        revenue_df = pd.DataFrame(
+            data.get("revenue_distribution", [])
+        )
+
+        if not revenue_df.empty:
+
+            st.markdown("### Revenue Distribution")
+
+            fig_revenue = px.bar(
+                revenue_df,
+                x="range",
+                y="count",
+                title="Number of Transactions by Revenue Range",
+                labels={
+                    "range": "Revenue Range",
+                    "count": "Number of Transactions"
+                },
+                text="count"
+            )
+
+            fig_revenue.update_layout(
+                template="plotly_dark",
+                xaxis_title="Revenue Range",
+                yaxis_title="Transactions",
+                showlegend=False
+            )
+
+            st.plotly_chart(
+                fig_revenue,
+                use_container_width=True
+            )
+
+    # --------------------------------------------------
+    # Top Products and Category Performance
+    # --------------------------------------------------
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        if available.get("top_products"):
+
+            product_df = pd.DataFrame(
+                data.get("top_products", [])
+            )
+
+            if not product_df.empty:
+
+                st.markdown("### 🏆 Top 10 Products")
+
+                product_df = product_df.sort_values(
+                    "orders",
+                    ascending=True
+                )
+
+                fig_products = px.bar(
+                    product_df,
+                    x="orders",
+                    y="product",
+                    orientation="h",
+                    title="Most Frequently Purchased Products",
+                    labels={
+                        "orders": "Number of Orders",
+                        "product": "Product"
+                    },
+                    text="orders"
+                )
+
+                fig_products.update_layout(
+                    template="plotly_dark",
+                    showlegend=False
+                )
+
+                st.plotly_chart(
+                    fig_products,
+                    use_container_width=True
+                )
+
+        else:
+
+            st.info("Product information is unavailable.")
+
+    with col2:
+
+        if available.get("category_performance"):
+
+            category_df = pd.DataFrame(
+                data.get("category_performance", [])
+            )
+
+            if not category_df.empty:
+
+                st.markdown("### 📦 Category Performance")
+
+                fig_categories = px.pie(
+                    category_df,
+                    names="category",
+                    values="transactions",
+                    title="Transaction Distribution by Category",
+                    hole=0.45
+                )
+
+                fig_categories.update_layout(
+                    template="plotly_dark"
+                )
+
+                st.plotly_chart(
+                    fig_categories,
+                    use_container_width=True
+                )
+
+        else:
+
+            st.info("Category information is unavailable.")
+
+    # --------------------------------------------------
+    # Daily Revenue Trend
+    # --------------------------------------------------
+
+    if available.get("daily_revenue"):
+
+        daily_df = pd.DataFrame(
+            data.get("daily_revenue", [])
+        )
+
+        if not daily_df.empty:
+
+            daily_df["date"] = pd.to_datetime(
+                daily_df["date"]
+            )
+
+            daily_df = daily_df.sort_values("date")
+
+            st.markdown("### 📅 Daily Revenue Trend")
+
+            fig_daily = px.line(
+                daily_df,
+                x="date",
+                y="revenue",
+                title="Revenue Over Time",
+                markers=True,
+                labels={
+                    "date": "Order Date",
+                    "revenue": "Revenue"
+                }
+            )
+
+            fig_daily.update_layout(
+                template="plotly_dark",
+                xaxis_title="Date",
+                yaxis_title="Revenue"
+            )
+
+            st.plotly_chart(
+                fig_daily,
+                use_container_width=True
+            )
+
+    st.caption(
+        "Visualizations are calculated from the complete dataset. "
+        "Revenue values use the dataset's original unspecified currency units."
+    )
+
+    st.divider()
+
 
 # --------------------------------------------------
 # Session State
@@ -787,6 +1048,18 @@ Important requirements:
 # --------------------------------------------------
 
 report = st.session_state.get("executive_report")
+
+selected_dataset_id = st.session_state.get(
+    "executive_report_dataset_id"
+)
+
+if selected_dataset_id:
+    display_executive_kpis(selected_dataset_id)
+
+    display_executive_visualizations(
+        selected_dataset_id
+    )
+
 
 if report:
 

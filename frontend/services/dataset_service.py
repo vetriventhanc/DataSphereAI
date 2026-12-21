@@ -30,3 +30,13 @@ def get_dataset_analysis(dataset_id: str):
     return api_client.get(
         f"/api/v1/datasets/{dataset_id}/analysis"
     )
+
+def get_dataset_kpis(dataset_id: str):
+    return api_client.get(
+        f"/api/v1/datasets/{dataset_id}/kpis"
+    )
+
+def get_dataset_visualizations(dataset_id: str):
+    return api_client.get(
+        f"/api/v1/datasets/{dataset_id}/visualizations"
+    )

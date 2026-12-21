@@ -353,3 +353,272 @@ def analyze_dataset(
 
         "date_columns": date_columns
     }
+
+# --------------------------------------------------
+# Executive KPI Analysis
+# --------------------------------------------------
+
+def calculate_dataset_kpis(
+    dataset_id: str,
+    db: Session
+):
+    metadata, df = load_dataset_dataframe(
+        dataset_id,
+        db
+    )
+
+    # Detect common retail columns
+    revenue_column = next(
+        (
+            column for column in df.columns
+            if str(column).strip().lower() in [
+                "revenue",
+                "sales",
+                "total_revenue",
+                "total_sales"
+            ]
+        ),
+        None
+    )
+
+    product_column = next(
+        (
+            column for column in df.columns
+            if str(column).strip().lower() in [
+                "product",
+                "product_name",
+                "item",
+                "item_name"
+            ]
+        ),
+        None
+    )
+
+    # Total transactions
+    total_transactions = int(len(df))
+
+    # Total revenue
+    total_revenue = None
+
+    if revenue_column is not None:
+        revenue_values = pd.to_numeric(
+            df[revenue_column],
+            errors="coerce"
+        )
+
+        total_revenue = (
+            round(float(revenue_values.sum()), 2)
+            if revenue_values.notna().any()
+            else None
+        )
+
+    # Average order value
+    average_order_value = None
+
+    if total_revenue is not None and total_transactions > 0:
+        average_order_value = round(
+            total_revenue / total_transactions,
+            2
+        )
+
+    # Unique products
+    unique_products = None
+
+    if product_column is not None:
+        unique_products = int(
+            df[product_column].nunique()
+        )
+
+    return {
+        "dataset_id": dataset_id,
+        "dataset_name": metadata["original_filename"],
+        "total_transactions": total_transactions,
+        "total_revenue": total_revenue,
+        "average_order_value": average_order_value,
+        "unique_products": unique_products,
+        "available_metrics": {
+            "revenue": revenue_column is not None,
+            "products": product_column is not None
+        }
+    }
+
+# --------------------------------------------------
+# Executive Report Visualizations
+# --------------------------------------------------
+
+def get_dataset_visualizations(
+    dataset_id: str,
+    db: Session
+):
+    metadata, df = load_dataset_dataframe(
+        dataset_id,
+        db
+    )
+
+    # Identify columns
+    def find_column(candidates):
+        return next(
+            (
+                column for column in df.columns
+                if str(column).strip().lower() in candidates
+            ),
+            None
+        )
+
+    revenue_column = find_column({
+        "revenue",
+        "sales",
+        "total_revenue",
+        "total_sales"
+    })
+
+    product_column = find_column({
+        "product",
+        "product_name",
+        "item",
+        "item_name"
+    })
+
+    category_column = find_column({
+        "category",
+        "product_category",
+        "department"
+    })
+
+    date_columns = detect_date_columns(df)
+    date_column = date_columns[0] if date_columns else None
+
+    result = {
+        "dataset_id": dataset_id,
+        "revenue_distribution": [],
+        "top_products": [],
+        "category_performance": [],
+        "daily_revenue": [],
+        "available_charts": {
+            "revenue_distribution": False,
+            "top_products": False,
+            "category_performance": False,
+            "daily_revenue": False
+        }
+    }
+
+    # Revenue distribution
+    if revenue_column is not None:
+
+        revenue = pd.to_numeric(
+            df[revenue_column],
+            errors="coerce"
+        ).dropna()
+
+        if not revenue.empty:
+
+            counts, bins = pd.cut(
+                revenue,
+                bins=min(10, max(1, revenue.nunique())),
+                include_lowest=True,
+                retbins=True
+            ), None
+
+            histogram = (
+                revenue.value_counts(
+                    bins=min(10, max(1, revenue.nunique())),
+                    sort=False
+                )
+            )
+
+            result["revenue_distribution"] = [
+                {
+                    "range": str(interval),
+                    "count": int(count)
+                }
+                for interval, count in histogram.items()
+            ]
+
+            result["available_charts"]["revenue_distribution"] = True
+
+    # Top products
+    if product_column is not None:
+
+        products = (
+            df[product_column]
+            .dropna()
+            .astype(str)
+            .value_counts()
+            .head(10)
+        )
+
+        result["top_products"] = [
+            {
+                "product": str(product),
+                "orders": int(count)
+            }
+            for product, count in products.items()
+        ]
+
+        result["available_charts"]["top_products"] = (
+            not products.empty
+        )
+
+    # Category performance
+    if category_column is not None:
+
+        categories = (
+            df[category_column]
+            .dropna()
+            .astype(str)
+            .value_counts()
+        )
+
+        result["category_performance"] = [
+            {
+                "category": str(category),
+                "transactions": int(count)
+            }
+            for category, count in categories.items()
+        ]
+
+        result["available_charts"]["category_performance"] = (
+            not categories.empty
+        )
+
+    # Daily revenue trend
+    if (
+        date_column is not None
+        and revenue_column is not None
+    ):
+
+        dates = pd.to_datetime(
+            df[date_column],
+            errors="coerce"
+        )
+
+        revenue = pd.to_numeric(
+            df[revenue_column],
+            errors="coerce"
+        )
+
+        daily_data = pd.DataFrame({
+            "date": dates,
+            "revenue": revenue
+        }).dropna()
+
+        if not daily_data.empty:
+
+            daily_summary = (
+                daily_data
+                .groupby(daily_data["date"].dt.date)["revenue"]
+                .sum()
+                .sort_index()
+            )
+
+            result["daily_revenue"] = [
+                {
+                    "date": str(date),
+                    "revenue": round(float(value), 2)
+                }
+                for date, value in daily_summary.items()
+            ]
+
+            result["available_charts"]["daily_revenue"] = True
+
+    return result

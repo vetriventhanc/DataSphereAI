@@ -16,7 +16,9 @@ from backend.app.modules.ingestion.service import (
     get_all_datasets,
     get_dataset_metadata,
     get_dataset_preview,
-    analyze_dataset
+    analyze_dataset,
+    calculate_dataset_kpis,
+    get_dataset_visualizations
 )
 
 
@@ -162,6 +164,69 @@ async def dataset_analysis(
 
         return {
             "success": True,
+            "data": result
+        }
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        ) from error
+    
+
+
+# --------------------------------------------------
+# Executive KPI Metrics
+# --------------------------------------------------
+
+@router.get("/{dataset_id}/kpis")
+async def dataset_kpis(
+    dataset_id: str,
+    db: Session = Depends(get_db)
+):
+
+    try:
+
+        result = calculate_dataset_kpis(
+            dataset_id,
+            db
+        )
+
+        return {
+            "success": True,
+            "message": "Dataset KPI metrics calculated successfully.",
+            "data": result
+        }
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        ) from error
+
+
+# --------------------------------------------------
+# Executive Report Visualizations
+# --------------------------------------------------
+
+@router.get("/{dataset_id}/visualizations")
+async def dataset_visualizations(
+    dataset_id: str,
+    db: Session = Depends(get_db)
+):
+
+    try:
+
+        result = get_dataset_visualizations(
+            dataset_id,
+            db
+        )
+
+        return {
+            "success": True,
+            "message": "Dataset visualizations calculated successfully.",
             "data": result
         }
 
