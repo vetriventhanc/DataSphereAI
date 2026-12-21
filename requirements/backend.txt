@@ -5,3 +5,4 @@ psycopg[binary]
 alembic
 python-multipart
 httpx
+google-genai>=1.0.0

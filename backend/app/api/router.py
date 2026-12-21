@@ -2,6 +2,8 @@ from fastapi import APIRouter
 
 from backend.app.api.health import router as health_router
 
+from backend.app.modules.nlp.router import router as nlp_router
+
 from backend.app.modules.cleaning.router import router as cleaning_router
 
 from backend.app.modules.eda.router import router as eda_router
@@ -29,3 +31,5 @@ api_router.include_router(cleaning_router)
 api_router.include_router(eda_router)
 
 api_router.include_router(machine_learning_router)
+
+api_router.include_router(nlp_router)

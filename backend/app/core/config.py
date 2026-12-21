@@ -25,9 +25,17 @@ class Settings(BaseSettings):
     DATABASE_USER: str = "postgres"
     DATABASE_PASSWORD: str = ""
 
+    # AI Configuration
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+
     # Security
     SECRET_KEY: str = "development-only-change-this-secret"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+
+    # Google Gemini
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
 
     # Logging
     LOG_LEVEL: str = "INFO"
