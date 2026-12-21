@@ -9,6 +9,8 @@ from frontend.services.dataset_service import (
 from frontend.services.ml_service import (
     train_model,
     get_trained_models,
+    get_model_details,
+    generate_predictions,
 )
 
 
@@ -25,10 +27,43 @@ st.set_page_config(
 st.title("🤖 Machine Learning Studio")
 
 st.caption(
-    "Train, evaluate, manage and deploy machine learning models."
+    "Train, evaluate, manage and generate predictions "
+    "using machine learning models."
 )
 
 st.divider()
+
+
+# --------------------------------------------------
+# Helper Functions
+# --------------------------------------------------
+
+def extract_models(response):
+
+    if not isinstance(response, dict):
+        return []
+
+    models = response.get("models", [])
+
+    if not models:
+        data = response.get("data", {})
+        if isinstance(data, dict):
+            models = data.get("models", [])
+
+    return models if isinstance(models, list) else []
+
+
+def extract_model_details(response):
+
+    if not isinstance(response, dict):
+        return {}
+
+    return (
+        response.get("model")
+        or response.get("data", {}).get("model")
+        or response.get("data")
+        or {}
+    )
 
 
 # --------------------------------------------------
@@ -40,7 +75,7 @@ def load_datasets():
 
     response = get_datasets()
 
-    if not response or not response.get("success", True):
+    if not response or response.get("success") is False:
         return []
 
     if isinstance(response, list):
@@ -53,7 +88,6 @@ def load_datasets():
 
 
 datasets = load_datasets()
-
 
 if not datasets:
 
@@ -91,7 +125,6 @@ for dataset in datasets:
 if not dataset_options:
 
     st.error("Unable to identify available datasets.")
-
     st.stop()
 
 
@@ -117,6 +150,7 @@ if (
     or preview_response.get("success") is False
     or "data" not in preview_response
 ):
+
     st.error(
         preview_response.get(
             "error",
@@ -127,7 +161,10 @@ if (
     st.stop()
 
 
-preview_data = preview_response.get("data", preview_response)
+preview_data = preview_response.get(
+    "data",
+    preview_response,
+)
 
 preview_records = preview_data.get(
     "preview",
@@ -137,7 +174,6 @@ preview_records = preview_data.get(
 if not preview_records:
 
     st.warning("Dataset preview is unavailable.")
-
     st.stop()
 
 
@@ -166,7 +202,6 @@ metric3.metric(
     "Dataset",
     "Loaded",
 )
-
 
 st.divider()
 
@@ -330,9 +365,9 @@ if summary:
 
         if "classification_report" in metrics:
 
-            report = metrics["classification_report"]
-
-            report_df = pd.DataFrame(report).transpose()
+            report_df = pd.DataFrame(
+                metrics["classification_report"]
+            ).transpose()
 
             st.write("Classification Report")
 
@@ -383,19 +418,16 @@ st.subheader("4. Trained Model Registry")
 
 if st.button("🔄 Refresh Model Registry"):
 
-    st.cache_data.clear()
-
     st.rerun()
 
 
 registry_response = get_trained_models()
 
-if registry_response.get("success"):
+registered_models = extract_models(
+    registry_response
+)
 
-    registered_models = registry_response.get(
-        "models",
-        [],
-    )
+if registry_response.get("success"):
 
     if registered_models:
 
@@ -437,3 +469,283 @@ else:
             "Unable to retrieve model registry.",
         )
     )
+
+
+# --------------------------------------------------
+# Prediction Workspace
+# --------------------------------------------------
+
+st.divider()
+
+st.subheader("5. Model Prediction Workspace")
+
+st.write(
+    "Select a trained model, enter new feature values "
+    "and generate predictions."
+)
+
+if not registered_models:
+
+    st.info("Train a model first to enable predictions.")
+
+else:
+
+    available_models = [
+        model
+        for model in registered_models
+        if model.get("status") == "trained"
+    ]
+
+    if not available_models:
+
+        st.warning(
+            "No active trained models are available for prediction."
+        )
+
+    else:
+
+        model_options = {}
+
+        for model in available_models:
+
+            model_id = model.get("model_id")
+
+            if model_id:
+
+                label = (
+                    f"{model.get('model_name', 'Unnamed Model')} "
+                    f"| {model.get('algorithm', 'N/A')} "
+                    f"| {model_id[:8]}"
+                )
+
+                model_options[label] = model_id
+
+        selected_model_label = st.selectbox(
+            "Select trained model",
+            list(model_options.keys()),
+            key="prediction_model_selection",
+        )
+
+        selected_model_id = model_options[selected_model_label]
+
+        # Retrieve model details
+        details_response = get_model_details(selected_model_id)
+
+        if not details_response:
+
+            st.error("Unable to retrieve model details.")
+
+        elif details_response.get("error"):
+
+            st.error(details_response["error"])
+
+        else:
+
+            # API may return the model directly or inside a data object.
+            model_details = details_response.get(
+                "data",
+                details_response,
+            )
+
+            if "model" in model_details and isinstance(
+                model_details["model"], dict
+            ):
+                model_details = model_details["model"]
+
+            feature_columns = model_details.get(
+                "feature_columns",
+                [],
+            )
+
+            target_name = model_details.get(
+                "target_column",
+                "Target",
+            )
+
+            st.success(
+                f"Selected model: "
+                f"{model_details.get('model_name', 'Trained Model')}"
+            )
+
+            st.caption(
+                f"Target column: {target_name} | "
+                f"Required features: {len(feature_columns)}"
+            )
+
+            # Prediction inputs
+            if not feature_columns:
+
+                st.error(
+                    "Feature information is unavailable for this model."
+                )
+
+            else:
+
+                st.markdown("### Enter Prediction Data")
+
+                st.caption(
+                    "Enter values for every required feature. "
+                    "You can add multiple records."
+                )
+
+                input_data = {}
+
+                for column in feature_columns:
+
+                    sample_value = None
+
+                    if column in preview_df.columns:
+
+                        sample = preview_df[column].dropna()
+
+                        if not sample.empty:
+                            sample_value = sample.iloc[0]
+
+                    if isinstance(
+                        sample_value,
+                        (int, float)
+                    ) and not isinstance(sample_value, bool):
+
+                        input_data[column] = float(sample_value)
+
+                    else:
+
+                        input_data[column] = (
+                            str(sample_value)
+                            if sample_value is not None
+                            else ""
+                        )
+
+                input_df = pd.DataFrame([input_data])
+
+                edited_df = st.data_editor(
+                    input_df,
+                    num_rows="dynamic",
+                    use_container_width=True,
+                    key=f"prediction_editor_{selected_model_id}",
+                )
+
+                # Generate predictions
+                if st.button(
+                    "🔮 Generate Predictions",
+                    type="primary",
+                    use_container_width=True,
+                ):
+
+                    records = edited_df.to_dict(orient="records")
+
+                    if not records:
+
+                        st.warning(
+                            "Enter at least one prediction record."
+                        )
+
+                    elif edited_df.isnull().any().any():
+
+                        st.error(
+                            "Please fill in all required feature values."
+                        )
+
+                    else:
+
+                        with st.spinner(
+                            "Generating predictions..."
+                        ):
+
+                            prediction_response = generate_predictions(
+                                model_id=selected_model_id,
+                                records=records,
+                            )
+
+                        if prediction_response.get("success"):
+
+                            predictions = prediction_response.get(
+                                "predictions",
+                                [],
+                            )
+
+                            if predictions:
+
+                                results_df = edited_df.copy()
+
+                                results_df[
+                                    "Predicted " + target_name
+                                ] = predictions
+
+                                st.session_state[
+                                    "latest_prediction_results"
+                                ] = results_df
+
+                                st.session_state[
+                                    "latest_prediction_model"
+                                ] = selected_model_id
+
+                                st.success(
+                                    prediction_response.get(
+                                        "message",
+                                        "Predictions generated successfully.",
+                                    )
+                                )
+
+                            else:
+
+                                st.warning(
+                                    "The API returned no predictions."
+                                )
+
+                        else:
+
+                            st.error(
+                                prediction_response.get(
+                                    "error",
+                                    prediction_response.get(
+                                        "detail",
+                                        "Prediction generation failed.",
+                                    ),
+                                )
+                            )
+
+                # Display prediction results
+                results_df = st.session_state.get(
+                    "latest_prediction_results"
+                )
+
+                result_model_id = st.session_state.get(
+                    "latest_prediction_model"
+                )
+
+                if (
+                    results_df is not None
+                    and result_model_id == selected_model_id
+                ):
+
+                    st.markdown("### Prediction Results")
+
+                    st.dataframe(
+                        results_df,
+                        use_container_width=True,
+                    )
+
+                    st.metric(
+                        "Total predictions",
+                        len(results_df),
+                    )
+
+                    csv_data = results_df.to_csv(
+                        index=False
+                    ).encode("utf-8")
+
+                    st.download_button(
+                        label="⬇️ Download Predictions as CSV",
+                        data=csv_data,
+                        file_name="datasphere_predictions.csv",
+                        mime="text/csv",
+                        use_container_width=True,
+                    )
+
+
+st.divider()
+
+st.caption(
+    "DataSphereAI | Machine Learning Studio"
+)
