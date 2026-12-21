@@ -1,4 +1,24 @@
+import re
+import html
+from io import BytesIO
+from datetime import datetime
+
 import streamlit as st
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+    HRFlowable,
+    KeepTogether,
+)
 
 from frontend.services.api_client import api_client
 from frontend.services.dataset_service import get_datasets
@@ -14,6 +34,529 @@ st.set_page_config(
     page_icon="📊",
     layout="wide",
 )
+
+
+# --------------------------------------------------
+# PDF Generation
+# --------------------------------------------------
+
+def normalize_pdf_text(text):
+    """Normalize unsupported Unicode characters for standard PDF fonts."""
+
+    replacements = {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2022": "-",
+        "\u2026": "...",
+        "\u00a0": " ",
+        "\u20b9": "INR ",
+        "\u20ac": "EUR ",
+        "\u00a3": "GBP ",
+    }
+
+    for old, new in replacements.items():
+        text = text.replace(old, new)
+
+    return text.encode("latin-1", errors="replace").decode("latin-1")
+
+
+def markdown_to_pdf_story(report, styles):
+    """Convert common Markdown elements into ReportLab components."""
+
+    story = []
+    lines = report.splitlines()
+    index = 0
+
+    while index < len(lines):
+
+        line = lines[index].strip()
+
+        if not line:
+            story.append(Spacer(1, 5))
+            index += 1
+            continue
+
+        # Markdown tables
+        if line.startswith("|") and "|" in line[1:]:
+
+            table_lines = []
+
+            while index < len(lines) and lines[index].strip().startswith("|"):
+                table_lines.append(lines[index].strip())
+                index += 1
+
+            rows = []
+
+            for table_line in table_lines:
+
+                cells = [
+                    cell.strip()
+                    for cell in table_line.strip("|").split("|")
+                ]
+
+                # Ignore Markdown separator rows.
+                if all(
+                    re.fullmatch(r"[-: ]+", cell or " ")
+                    for cell in cells
+                ):
+                    continue
+
+                formatted_cells = []
+
+                for cell_index, cell in enumerate(cells):
+                    cell = html.escape(normalize_pdf_text(cell))
+                    cell = re.sub(
+                        r"\*\*(.*?)\*\*",
+                        r"<b>\1</b>",
+                        cell,
+                    )
+
+                    cell_style = (
+                        styles["table_header_cell"]
+                        if len(rows) == 0
+                        else styles["table_cell"]
+                    )
+
+                    formatted_cells.append(
+                        Paragraph(cell, cell_style)
+                    )
+
+                rows.append(formatted_cells)
+
+            if rows:
+
+                column_count = max(len(row) for row in rows)
+
+                for row in rows:
+                    while len(row) < column_count:
+                        row.append(Paragraph("", styles["table_cell"]))
+
+                available_width = A4[0] - 40 * mm
+                column_width = available_width / column_count
+
+                table = Table(
+                    rows,
+                    colWidths=[column_width] * column_count,
+                    repeatRows=1,
+                    hAlign="LEFT",
+                )
+
+                table.setStyle(
+                    TableStyle([
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#17365D")),
+                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D9E2F3")),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                        ("TOPPADDING", (0, 0), (-1, -1), 6),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                    ])
+                )
+
+                story.append(Spacer(1, 6))
+                story.append(table)
+                story.append(Spacer(1, 10))
+
+            continue
+
+        # Main heading
+        if line.startswith("# "):
+
+            heading = html.escape(
+                normalize_pdf_text(line[2:])
+            )
+
+            story.append(
+                Paragraph(heading, styles["section_heading"])
+            )
+
+            index += 1
+            continue
+
+        # Subheading
+        if line.startswith("## "):
+
+            heading = html.escape(
+                normalize_pdf_text(line[3:])
+            )
+
+            story.append(
+                Paragraph(heading, styles["subheading"])
+            )
+
+            index += 1
+            continue
+
+        # Smaller heading
+        if line.startswith("### "):
+
+            heading = html.escape(
+                normalize_pdf_text(line[4:])
+            )
+
+            story.append(
+                Paragraph(heading, styles["small_heading"])
+            )
+
+            index += 1
+            continue
+
+        # Horizontal rule
+        if line in ("---", "***", "___"):
+
+            story.append(
+                HRFlowable(
+                    width="100%",
+                    thickness=0.5,
+                    color=colors.HexColor("#D9E2F3"),
+                    spaceBefore=5,
+                    spaceAfter=8,
+                )
+            )
+
+            index += 1
+            continue
+
+        # Bullet points
+        if line.startswith(("- ", "* ", "+ ")):
+
+            content = line[2:]
+
+            content = html.escape(
+                normalize_pdf_text(content)
+            )
+
+            content = re.sub(
+                r"\*\*(.*?)\*\*",
+                r"<b>\1</b>",
+                content,
+            )
+
+            content = re.sub(
+                r"`(.*?)`",
+                r"<font name='Courier'>\1</font>",
+                content,
+            )
+
+            story.append(
+                Paragraph(
+                    "- " + content,
+                    styles["bullet"],
+                )
+            )
+
+            index += 1
+            continue
+
+        # Numbered lists
+        numbered_match = re.match(r"^(\d+)[.)]\s+(.*)", line)
+
+        if numbered_match:
+
+            number = numbered_match.group(1)
+            content = numbered_match.group(2)
+
+            content = html.escape(
+                normalize_pdf_text(content)
+            )
+
+            content = re.sub(
+                r"\*\*(.*?)\*\*",
+                r"<b>\1</b>",
+                content,
+            )
+
+            story.append(
+                Paragraph(
+                    f"{number}. {content}",
+                    styles["bullet"],
+                )
+            )
+
+            index += 1
+            continue
+
+        # Normal paragraph
+        content = html.escape(
+            normalize_pdf_text(line)
+        )
+
+        content = re.sub(
+            r"\*\*(.*?)\*\*",
+            r"<b>\1</b>",
+            content,
+        )
+
+        content = re.sub(
+            r"\*(.*?)\*",
+            r"<i>\1</i>",
+            content,
+        )
+
+        content = re.sub(
+            r"`(.*?)`",
+            r"<font name='Courier'>\1</font>",
+            content,
+        )
+
+        story.append(
+            Paragraph(content, styles["body"])
+        )
+
+        index += 1
+
+    return story
+
+
+def create_pdf_report(report, dataset_name, dataset_id, generated_at):
+    """Create a professionally formatted executive summary PDF."""
+
+    buffer = BytesIO()
+
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=20 * mm,
+        leftMargin=20 * mm,
+        topMargin=25 * mm,
+        bottomMargin=20 * mm,
+        title="DataSphereAI Executive Summary",
+        author="DataSphereAI",
+    )
+
+    styles = getSampleStyleSheet()
+
+    styles.add(
+        ParagraphStyle(
+            name="ReportTitle",
+            parent=styles["Title"],
+            fontName="Helvetica-Bold",
+            fontSize=23,
+            leading=29,
+            textColor=colors.HexColor("#17365D"),
+            alignment=TA_CENTER,
+            spaceAfter=10,
+        )
+    )
+
+    styles.add(
+        ParagraphStyle(
+            name="ReportSubtitle",
+            parent=styles["Normal"],
+            fontSize=10,
+            leading=15,
+            textColor=colors.HexColor("#64748B"),
+            alignment=TA_CENTER,
+            spaceAfter=5,
+        )
+    )
+
+    styles.add(
+        ParagraphStyle(
+            name="section_heading",
+            parent=styles["Heading1"],
+            fontName="Helvetica-Bold",
+            fontSize=15,
+            leading=19,
+            textColor=colors.HexColor("#17365D"),
+            spaceBefore=13,
+            spaceAfter=8,
+            keepWithNext=True,
+        )
+    )
+
+    styles.add(
+        ParagraphStyle(
+            name="subheading",
+            parent=styles["Heading2"],
+            fontSize=12,
+            leading=15,
+            textColor=colors.HexColor("#245B8F"),
+            spaceBefore=9,
+            spaceAfter=5,
+            keepWithNext=True,
+        )
+    )
+
+    styles.add(
+        ParagraphStyle(
+            name="small_heading",
+            parent=styles["Heading3"],
+            fontSize=10,
+            leading=13,
+            textColor=colors.HexColor("#245B8F"),
+            spaceBefore=7,
+            spaceAfter=4,
+            keepWithNext=True,
+        )
+    )
+
+    styles.add(
+        ParagraphStyle(
+            name="body",
+            parent=styles["BodyText"],
+            fontName="Helvetica",
+            fontSize=9,
+            leading=14,
+            alignment=TA_LEFT,
+            textColor=colors.HexColor("#334155"),
+            spaceAfter=6,
+        )
+    )
+
+    styles.add(
+        ParagraphStyle(
+            name="bullet",
+            parent=styles["BodyText"],
+            fontSize=9,
+            leading=14,
+            leftIndent=12,
+            firstLineIndent=-8,
+            textColor=colors.HexColor("#334155"),
+            spaceAfter=4,
+        )
+    )
+
+    styles.add(
+        ParagraphStyle(
+            name="table_cell",
+            parent=styles["BodyText"],
+            fontSize=7.5,
+            leading=10,
+            textColor=colors.HexColor("#334155"),
+        )
+    )
+
+    styles.add(
+    ParagraphStyle(
+        name="table_header_cell",
+        parent=styles["BodyText"],
+        fontName="Helvetica-Bold",
+        fontSize=7.5,
+        leading=10,
+        textColor=colors.white,
+    )
+)
+
+    story = []
+
+    # Report cover heading
+    story.append(
+        Paragraph(
+            "DataSphereAI",
+            styles["ReportTitle"],
+        )
+    )
+
+    story.append(
+        Paragraph(
+            "BUSINESS INTELLIGENCE REPORT",
+            styles["ReportSubtitle"],
+        )
+    )
+
+    story.append(Spacer(1, 12))
+
+    # Report metadata
+    metadata = [
+        [
+            Paragraph("<b>Dataset</b>", styles["table_cell"]),
+            Paragraph(
+                html.escape(normalize_pdf_text(dataset_name)),
+                styles["table_cell"],
+            ),
+        ],
+        [
+            Paragraph("<b>Dataset ID</b>", styles["table_cell"]),
+            Paragraph(
+                html.escape(dataset_id),
+                styles["table_cell"],
+            ),
+        ],
+        [
+            Paragraph("<b>Generated</b>", styles["table_cell"]),
+            Paragraph(
+                html.escape(generated_at),
+                styles["table_cell"],
+            ),
+        ],
+    ]
+
+    metadata_table = Table(
+        metadata,
+        colWidths=[35 * mm, 125 * mm],
+    )
+
+    metadata_table.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EAF0F8")),
+            ("BACKGROUND", (1, 0), (1, -1), colors.HexColor("#F8FAFC")),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D9E2F3")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ])
+    )
+
+    story.append(metadata_table)
+    story.append(Spacer(1, 18))
+
+    story.extend(
+        markdown_to_pdf_story(report, styles)
+    )
+
+    # Footer and page numbers
+    def add_page_footer(canvas, doc):
+
+        canvas.saveState()
+
+        canvas.setStrokeColor(
+            colors.HexColor("#D9E2F3")
+        )
+
+        canvas.line(
+            20 * mm,
+            15 * mm,
+            A4[0] - 20 * mm,
+            15 * mm,
+        )
+
+        canvas.setFont("Helvetica", 8)
+
+        canvas.setFillColor(
+            colors.HexColor("#64748B")
+        )
+
+        canvas.drawString(
+            20 * mm,
+            10 * mm,
+            "DataSphereAI | Executive Summary",
+        )
+
+        canvas.drawRightString(
+            A4[0] - 20 * mm,
+            10 * mm,
+            f"Page {doc.page}",
+        )
+
+        canvas.restoreState()
+
+    document.build(
+        story,
+        onFirstPage=add_page_footer,
+        onLaterPages=add_page_footer,
+    )
+
+    buffer.seek(0)
+
+    return buffer.getvalue()
 
 
 # --------------------------------------------------
@@ -39,6 +582,12 @@ if "executive_report" not in st.session_state:
 
 if "executive_report_dataset" not in st.session_state:
     st.session_state["executive_report_dataset"] = None
+
+if "executive_report_dataset_id" not in st.session_state:
+    st.session_state["executive_report_dataset_id"] = None
+
+if "executive_report_generated_at" not in st.session_state:
+    st.session_state["executive_report_generated_at"] = None
 
 
 # --------------------------------------------------
@@ -73,28 +622,34 @@ if not datasets:
 
 else:
 
-    dataset_options = {
-        dataset.get(
-            "original_filename",
-            dataset.get("filename", "Unnamed dataset"),
-        ): dataset.get("dataset_id")
+    valid_datasets = [
+        dataset
         for dataset in datasets
         if dataset.get("dataset_id")
-    }
+    ]
 
-    if not dataset_options:
+    if not valid_datasets:
 
         st.error("No valid datasets are available.")
 
     else:
 
-        selected_filename = st.selectbox(
+        selected_dataset = st.selectbox(
             "Select Dataset",
-            options=list(dataset_options.keys()),
-            help="Choose the dataset for your executive summary.",
+            options=valid_datasets,
+            format_func=lambda dataset: (
+                f"{dataset.get('original_filename', dataset.get('filename', 'Unnamed dataset'))} "
+                f"({dataset.get('dataset_id', '')[:8]})"
+            ),
+            help="The short ID distinguishes datasets with identical filenames.",
         )
 
-        selected_dataset_id = dataset_options[selected_filename]
+        selected_filename = selected_dataset.get(
+            "original_filename",
+            selected_dataset.get("filename", "Unnamed dataset"),
+        )
+
+        selected_dataset_id = selected_dataset["dataset_id"]
 
         st.info(
             "The report will use dataset profiling, statistical analysis, "
@@ -119,12 +674,10 @@ else:
                     "Analyzing dataset and preparing report..."
                 ):
 
-                    # Build complete dataset and EDA context.
                     dataset_context = build_dataset_context(
                         selected_dataset_id
                     )
 
-                    # Ask Gemini to prepare an executive report.
                     question = """
 Act as a senior business intelligence analyst.
 
@@ -163,8 +716,14 @@ Important requirements:
 - Do not claim a category generates the highest revenue unless
   category-level revenue calculations are supplied.
 - Explain when information is unavailable.
+- Do not assume a currency when the dataset does not specify one.
 - Write in professional language suitable for management.
 - Use clear headings, bullet points, and readable tables.
+- Never claim that a product has a high profit margin unless
+  profit-margin data is explicitly available.
+- When discussing premium products, use "higher-priced products"
+  instead of "high-margin products" unless margin data is supplied.
+- Do not infer profitability from revenue or unit price alone.  
 """
 
                     response = api_client.post(
@@ -175,18 +734,34 @@ Important requirements:
                         },
                     )
 
-                    if (
-                        response
-                        and response.get("success") is True
-                    ):
+                    if response and response.get("success") is True:
 
                         report = response.get("answer", "")
 
-                        st.session_state["executive_report"] = report
+                        if not report:
+                            st.error("The AI returned an empty report.")
 
-                        st.session_state[
-                            "executive_report_dataset"
-                        ] = selected_filename
+                        else:
+
+                            st.session_state["executive_report"] = report
+
+                            st.session_state[
+                                "executive_report_dataset"
+                            ] = selected_filename
+
+                            st.session_state[
+                                "executive_report_dataset_id"
+                            ] = selected_dataset_id
+
+                            st.session_state[
+                                "executive_report_generated_at"
+                            ] = datetime.now().strftime(
+                                "%d %B %Y, %I:%M %p"
+                            )
+
+                            st.success(
+                                "Executive summary generated successfully!"
+                            )
 
                     else:
 
@@ -223,23 +798,62 @@ if report:
         f"Dataset: {st.session_state['executive_report_dataset']}"
     )
 
+    st.caption(
+        f"Generated: {st.session_state['executive_report_generated_at']}"
+    )
+
     st.markdown(report)
 
     st.divider()
 
     # --------------------------------------------------
-    # Download Report
+    # Export Report
     # --------------------------------------------------
 
-    st.subheader("Export Report")
+    st.subheader("📥 Export Executive Report")
 
-    st.download_button(
-        label="⬇️ Download Executive Summary (Markdown)",
-        data=report,
-        file_name="DataSphereAI_Executive_Summary.md",
-        mime="text/markdown",
-        use_container_width=True,
-    )
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        st.download_button(
+            label="⬇️ Download Markdown",
+            data=report,
+            file_name="DataSphereAI_Executive_Summary.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
+
+    with col2:
+
+        try:
+
+            pdf_bytes = create_pdf_report(
+                report=report,
+                dataset_name=st.session_state[
+                    "executive_report_dataset"
+                ],
+                dataset_id=st.session_state[
+                    "executive_report_dataset_id"
+                ],
+                generated_at=st.session_state[
+                    "executive_report_generated_at"
+                ],
+            )
+
+            st.download_button(
+                label="📄 Download Professional PDF",
+                data=pdf_bytes,
+                file_name="DataSphereAI_Executive_Summary.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+            )
+
+        except Exception as error:
+
+            st.error(
+                f"PDF generation failed: {error}"
+            )
 
     if st.button(
         "🗑️ Clear Generated Report",
@@ -247,8 +861,9 @@ if report:
     ):
 
         st.session_state["executive_report"] = None
-
         st.session_state["executive_report_dataset"] = None
+        st.session_state["executive_report_dataset_id"] = None
+        st.session_state["executive_report_generated_at"] = None
 
         st.rerun()
 

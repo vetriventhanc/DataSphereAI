@@ -6,3 +6,4 @@ alembic
 python-multipart
 httpx
 google-genai>=1.0.0
+reportlab>=5.1.3
