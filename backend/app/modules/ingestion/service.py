@@ -801,3 +801,335 @@ def get_dataset_visualizations(
         ] = not categories.empty
 
     return result
+
+
+# --------------------------------------------------
+# Business Insights Engine
+# --------------------------------------------------
+
+def generate_business_insights(
+    dataset_id: str,
+    db: Session
+):
+    metadata, df = load_dataset_dataframe(
+        dataset_id,
+        db
+    )
+
+    # --------------------------------------------------
+    # Identify Relevant Columns
+    # --------------------------------------------------
+
+    def find_column(candidates):
+        return next(
+            (
+                column for column in df.columns
+                if str(column).strip().lower() in candidates
+            ),
+            None
+        )
+
+    revenue_column = find_column({
+        "revenue",
+        "sales",
+        "total_revenue",
+        "total_sales"
+    })
+
+    product_column = find_column({
+        "product",
+        "product_name",
+        "item",
+        "item_name"
+    })
+
+    category_column = find_column({
+        "category",
+        "product_category",
+        "department"
+    })
+
+    # --------------------------------------------------
+    # Initialize Response
+    # --------------------------------------------------
+
+    result = {
+        "dataset_id": dataset_id,
+        "dataset_name": metadata["original_filename"],
+        "insights": [],
+        "summary": {},
+        "available_analyses": {
+            "revenue_analysis": False,
+            "product_analysis": False,
+            "category_analysis": False,
+            "revenue_anomalies": False
+        }
+    }
+
+    # --------------------------------------------------
+    # Revenue Analysis
+    # --------------------------------------------------
+
+    if revenue_column is None:
+        return result
+
+    working_df = df.copy()
+
+    working_df["_revenue"] = pd.to_numeric(
+        working_df[revenue_column],
+        errors="coerce"
+    )
+
+    revenue = working_df["_revenue"].dropna()
+
+    if revenue.empty:
+        return result
+
+    total_revenue = float(revenue.sum())
+
+    average_revenue = float(revenue.mean())
+
+    median_revenue = float(revenue.median())
+
+    result["summary"].update({
+        "total_revenue": round(total_revenue, 2),
+        "average_transaction_revenue": round(
+            average_revenue, 2
+        ),
+        "median_transaction_revenue": round(
+            median_revenue, 2
+        ),
+        "total_transactions": int(len(revenue))
+    })
+
+    result["available_analyses"]["revenue_analysis"] = True
+
+    # --------------------------------------------------
+    # Category Analysis
+    # --------------------------------------------------
+
+    if category_column is not None:
+
+        category_data = working_df[
+            [category_column, "_revenue"]
+        ].dropna()
+
+        if not category_data.empty:
+
+            category_summary = (
+                category_data
+                .groupby(category_column)
+                .agg(
+                    total_revenue=("_revenue", "sum"),
+                    transactions=("_revenue", "size")
+                )
+                .sort_values(
+                    "total_revenue",
+                    ascending=False
+                )
+            )
+
+            category_records = []
+
+            for category, row in category_summary.iterrows():
+
+                category_revenue = float(
+                    row["total_revenue"]
+                )
+
+                contribution = (
+                    category_revenue / total_revenue * 100
+                    if total_revenue != 0
+                    else 0
+                )
+
+                category_records.append({
+                    "category": str(category),
+                    "total_revenue": round(
+                        category_revenue, 2
+                    ),
+                    "transactions": int(
+                        row["transactions"]
+                    ),
+                    "revenue_contribution": round(
+                        contribution, 2
+                    )
+                })
+
+            result["summary"]["category_performance"] = (
+                category_records
+            )
+
+            result["available_analyses"][
+                "category_analysis"
+            ] = True
+
+            if category_records:
+
+                top_category = category_records[0]
+
+                result["insights"].append({
+                    "type": "top_category",
+                    "title": "Highest Revenue Category",
+                    "finding": (
+                        f"{top_category['category']} generated "
+                        f"{top_category['total_revenue']:.2f} "
+                        f"revenue units, contributing "
+                        f"{top_category['revenue_contribution']}% "
+                        f"of total revenue."
+                    ),
+                    "evidence": top_category
+                })
+
+                if len(category_records) > 1:
+
+                    second_category = category_records[1]
+
+                    result["insights"].append({
+                        "type": "category_comparison",
+                        "title": "Category Revenue Comparison",
+                        "finding": (
+                            f"{top_category['category']} generated "
+                            f"more revenue than "
+                            f"{second_category['category']}."
+                        ),
+                        "evidence": {
+                            "leading_category": top_category,
+                            "second_category": second_category
+                        }
+                    })
+
+    # --------------------------------------------------
+    # Product Analysis
+    # --------------------------------------------------
+
+    if product_column is not None:
+
+        product_data = working_df[
+            [product_column, "_revenue"]
+        ].dropna()
+
+        if not product_data.empty:
+
+            product_summary = (
+                product_data
+                .groupby(product_column)
+                .agg(
+                    total_revenue=("_revenue", "sum"),
+                    orders=("_revenue", "size"),
+                    average_revenue=("_revenue", "mean")
+                )
+                .sort_values(
+                    "total_revenue",
+                    ascending=False
+                )
+            )
+
+            product_records = []
+
+            for product, row in product_summary.iterrows():
+
+                product_records.append({
+                    "product": str(product),
+                    "total_revenue": round(
+                        float(row["total_revenue"]), 2
+                    ),
+                    "orders": int(row["orders"]),
+                    "average_revenue": round(
+                        float(row["average_revenue"]), 2
+                    )
+                })
+
+            result["summary"]["product_performance"] = (
+                product_records
+            )
+
+            result["available_analyses"][
+                "product_analysis"
+            ] = True
+
+            if product_records:
+
+                top_product = product_records[0]
+
+                result["insights"].append({
+                    "type": "top_product",
+                    "title": "Highest Revenue Product",
+                    "finding": (
+                        f"{top_product['product']} generated "
+                        f"{top_product['total_revenue']:.2f} "
+                        f"revenue units across "
+                        f"{top_product['orders']} transactions."
+                    ),
+                    "evidence": top_product
+                })
+
+                most_ordered = max(
+                    product_records,
+                    key=lambda item: item["orders"]
+                )
+
+                result["insights"].append({
+                    "type": "most_ordered_product",
+                    "title": "Most Frequently Purchased Product",
+                    "finding": (
+                        f"{most_ordered['product']} had the highest "
+                        f"transaction frequency with "
+                        f"{most_ordered['orders']} orders."
+                    ),
+                    "evidence": most_ordered
+                })
+
+    # --------------------------------------------------
+    # Transaction Revenue Anomaly Detection
+    # --------------------------------------------------
+
+    q1 = float(revenue.quantile(0.25))
+    q3 = float(revenue.quantile(0.75))
+
+    iqr = q3 - q1
+
+    lower_bound = q1 - (1.5 * iqr)
+    upper_bound = q3 + (1.5 * iqr)
+
+    anomalies = revenue[
+        (revenue < lower_bound)
+        | (revenue > upper_bound)
+    ]
+
+    result["summary"]["revenue_anomalies"] = {
+        "method": "IQR",
+        "lower_bound": round(lower_bound, 2),
+        "upper_bound": round(upper_bound, 2),
+        "anomaly_count": int(len(anomalies)),
+        "high_value_anomalies": int(
+            (anomalies > upper_bound).sum()
+        ),
+        "low_value_anomalies": int(
+            (anomalies < lower_bound).sum()
+        ),
+        "anomaly_values": [
+            round(float(value), 2)
+            for value in anomalies.tolist()
+        ]
+    }
+
+    result["available_analyses"][
+        "revenue_anomalies"
+    ] = True
+
+    if not anomalies.empty:
+
+        result["insights"].append({
+            "type": "revenue_anomaly",
+            "title": "Unusual Revenue Transactions",
+            "finding": (
+                f"{len(anomalies)} transactions fall outside "
+                f"the IQR-based revenue thresholds."
+            ),
+            "evidence": result["summary"][
+                "revenue_anomalies"
+            ]
+        })
+
+    return result

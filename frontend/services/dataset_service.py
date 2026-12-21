@@ -40,3 +40,8 @@ def get_dataset_visualizations(dataset_id: str):
     return api_client.get(
         f"/api/v1/datasets/{dataset_id}/visualizations"
     )
+
+def get_dataset_business_insights(dataset_id: str):
+    return api_client.get(
+        f"/api/v1/datasets/{dataset_id}/business-insights"
+    )

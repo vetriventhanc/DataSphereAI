@@ -30,6 +30,8 @@ from frontend.services.dataset_service import (
 )
 from frontend.services.dataset_context_service import build_dataset_context
 
+from frontend.services.dataset_service import get_dataset_business_insights
+
 
 # --------------------------------------------------
 # Page Configuration
@@ -1036,6 +1038,131 @@ def display_revenue_performance(dataset_id: str):
 
 
 # --------------------------------------------------
+
+
+# --------------------------------------------------
+# AI-Powered Business Insights
+# --------------------------------------------------
+
+def display_business_insights(dataset_id: str):
+    """Display objective business findings calculated by the backend."""
+
+    response = get_dataset_business_insights(dataset_id)
+
+    if not response or response.get("success") is not True:
+        st.warning("Unable to load business insights.")
+        return
+
+    data = response.get("data", {})
+    insights = data.get("insights", [])
+    summary = data.get("summary", {})
+    available = data.get("available_analyses", {})
+
+    st.subheader("🧠 AI-Powered Business Insights")
+    st.caption(
+        "These findings are calculated from the dataset using the "
+        "Business Insights Engine."
+    )
+
+    # Keep scalar values in KPI cards; render nested structures separately.
+    scalar_items = [
+        (label, value)
+        for label, value in summary.items()
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    ]
+    detailed_items = [
+        (label, value)
+        for label, value in summary.items()
+        if not (isinstance(value, (int, float)) and not isinstance(value, bool))
+    ]
+
+    if scalar_items:
+        st.markdown("#### Key Metrics")
+        columns = st.columns(min(len(scalar_items), 4))
+        for index, (label, value) in enumerate(scalar_items):
+            display_value = (
+                f"{value:,.2f}" if isinstance(value, float) else f"{value:,}"
+            )
+            with columns[index % len(columns)]:
+                st.metric(
+                    label=str(label).replace("_", " ").title(),
+                    value=display_value,
+                )
+
+    if detailed_items:
+        st.markdown("#### Detailed Metrics")
+        for label, value in detailed_items:
+            title = str(label).replace("_", " ").title()
+            with st.expander(title, expanded=False):
+                if isinstance(value, list) and value and all(
+                    isinstance(item, dict) for item in value
+                ):
+                    st.dataframe(pd.DataFrame(value), use_container_width=True)
+                elif isinstance(value, dict):
+                    # Show dictionary entries as readable label/value rows.
+                    detail_rows = [
+                        {
+                            "Metric": str(key).replace("_", " ").title(),
+                            "Value": (
+                                f"{item:,.2f}"
+                                if isinstance(item, float)
+                                else f"{item:,}"
+                                if isinstance(item, int) and not isinstance(item, bool)
+                                else str(item)
+                            ),
+                        }
+                        for key, item in value.items()
+                    ]
+                    st.dataframe(pd.DataFrame(detail_rows), hide_index=True, use_container_width=True)
+                else:
+                    st.write(value)
+
+    if insights:
+        st.markdown("#### Findings")
+        for index, insight in enumerate(insights, start=1):
+            title = insight.get("title", f"Finding {index}")
+            finding = insight.get("finding", "No description provided.")
+            evidence = insight.get("evidence", {})
+
+            with st.expander(f"{index}. {title}", expanded=(index == 1)):
+                st.write(finding)
+                if evidence:
+                    st.markdown("**Supporting evidence**")
+                    evidence_columns = st.columns(2)
+                    for evidence_index, (key, value) in enumerate(evidence.items()):
+                        label = str(key).replace("_", " ").title()
+                        if isinstance(value, (int, float)) and not isinstance(value, bool):
+                            shown_value = f"{value:,.2f}" if isinstance(value, float) else f"{value:,}"
+                        elif isinstance(value, (dict, list)):
+                            shown_value = None
+                        else:
+                            shown_value = str(value)
+
+                        with evidence_columns[evidence_index % 2]:
+                            if shown_value is not None:
+                                st.write(f"**{label}:** {shown_value}")
+                            else:
+                                st.write(f"**{label}:**")
+                                st.json(value)
+    else:
+        st.info("No business insights were identified for this dataset.")
+
+    enabled_analyses = [
+        name.replace("_", " ").title()
+        for name, enabled in available.items()
+        if enabled
+    ]
+    if enabled_analyses:
+        st.caption("Available analyses: " + ", ".join(enabled_analyses))
+
+    st.warning(
+        "Interpretation note: revenue is shown in the dataset's original "
+        "unspecified units. Detected anomalies are statistical flags only; "
+        "they do not by themselves indicate data errors or fraud. "
+        "Revenue does not establish profit or profit margin."
+    )
+    st.divider()
+
 # Session State
 # --------------------------------------------------
 
@@ -1263,6 +1390,10 @@ if selected_dataset_id:
     )
 
     display_revenue_performance(
+        selected_dataset_id
+    )
+
+    display_business_insights(
         selected_dataset_id
     )
 

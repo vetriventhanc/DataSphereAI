@@ -18,7 +18,8 @@ from backend.app.modules.ingestion.service import (
     get_dataset_preview,
     analyze_dataset,
     calculate_dataset_kpis,
-    get_dataset_visualizations
+    get_dataset_visualizations,
+    generate_business_insights
 )
 
 
@@ -232,6 +233,34 @@ async def dataset_visualizations(
 
     except ValueError as error:
 
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        ) from error
+
+
+# --------------------------------------------------
+# Business Insights
+# --------------------------------------------------
+
+@router.get("/{dataset_id}/business-insights")
+async def dataset_business_insights(
+    dataset_id: str,
+    db: Session = Depends(get_db)
+):
+    try:
+        result = generate_business_insights(
+            dataset_id,
+            db
+        )
+
+        return {
+            "success": True,
+            "message": "Business insights generated successfully.",
+            "data": result
+        }
+
+    except ValueError as error:
         raise HTTPException(
             status_code=404,
             detail=str(error)
