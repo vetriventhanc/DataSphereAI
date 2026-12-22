@@ -1,4 +1,3 @@
-
 # DataSphereAI
 
 ### AI-Powered Data Analytics and Business Intelligence Platform
@@ -19,9 +18,7 @@ Users can upload datasets, explore data quality, analyze statistical patterns, v
 - Generate actionable business insights.
 - Integrate AI-assisted analytical explanations.
 - Provide interactive business intelligence dashboards.
-- Export professional executive reports in PDF format.
-
-
+- Export professional executive reports.
 
 ---
 
@@ -33,12 +30,12 @@ Users can upload datasets, explore data quality, analyze statistical patterns, v
 - Preview uploaded datasets.
 - Retrieve dataset information through REST APIs.
 
-### 2. Exploratory Data Analysis (EDA)
+### 2. Exploratory Data Analysis
 - Dataset structure and statistical summaries.
 - Missing-value and duplicate detection.
 - Numerical and categorical analysis.
 - Correlation analysis.
-- Outlier detection using the Interquartile Range (IQR) method.
+- Outlier detection using the IQR method.
 - Automated dataset quality assessment.
 
 ### 3. Interactive Data Visualization
@@ -57,7 +54,7 @@ Users can upload datasets, explore data quality, analyze statistical patterns, v
 - Statistical anomaly identification.
 
 ### 5. AI-Powered Analytics
-- Gemini-powered AI assistant.
+- Google Gemini-powered AI assistant.
 - Dataset-context-aware questions and answers.
 - AI-generated business interpretations.
 - Automated executive summary generation.
@@ -69,7 +66,7 @@ Users can upload datasets, explore data quality, analyze statistical patterns, v
 - Business insights and recommendations.
 - Embedded analytical charts.
 - Professional PDF export using ReportLab.
-
+- Markdown report export.
 
 ---
 
@@ -80,17 +77,16 @@ Users can upload datasets, explore data quality, analyze statistical patterns, v
 | Programming Language | Python 3.14 |
 | Backend Framework | FastAPI |
 | Frontend Framework | Streamlit |
-| Database | PostgreSQL 18 |
+| Database | PostgreSQL |
 | ORM | SQLAlchemy |
+| Database Migrations | Alembic |
 | Data Processing | Pandas, NumPy, Polars |
+| Statistical Analysis | SciPy, Statsmodels, Scikit-learn |
 | Data Visualization | Plotly, Matplotlib, Seaborn |
-| Machine Learning | Scikit-learn, SciPy |
 | AI Integration | Google Gemini API |
 | PDF Reporting | ReportLab |
-| Database Migrations | Alembic |
-| API Testing | FastAPI Swagger UI |
+| API Documentation | Swagger UI |
 | Automated Testing | Pytest |
-| Development Environment | Visual Studio Code |
 | Version Control | Git and GitHub |
 
 ---
@@ -100,23 +96,26 @@ Users can upload datasets, explore data quality, analyze statistical patterns, v
 DataSphereAI follows a modular full-stack architecture.
 
 ```text
-                  DATASPHEREAI
-                       |
-          +------------+------------+
-          |                         |
-     STREAMLIT UI               FASTAPI
-          |                         |
-          |              +----------+----------+
-          |              |          |          |
-          |          Ingestion   Analytics    AI/NLP
-          |              |          |          |
-          +--------------+----------+----------+
-                                 |
-                          SQLAlchemy ORM
-                                 |
-                           PostgreSQL
-                                 |
-                       Dataset File Storage
+                    DATASPHEREAI
+                         |
+             +-----------+-----------+
+             |                       |
+        STREAMLIT UI              FASTAPI
+             |                       |
+             |            +----------+----------+
+             |            |          |          |
+             |        Ingestion  Analytics   AI/NLP
+             |            |          |          |
+             +------------+----------+----------+
+                         |
+                   SQLAlchemy ORM
+                         |
+                     PostgreSQL
+                         |
+                 Dataset File Storage
+
+                    Google Gemini API
+                      AI Integration
 ```
 
 ### Architecture Components
@@ -129,6 +128,33 @@ DataSphereAI follows a modular full-stack architecture.
 - **Database:** Stores dataset metadata and application records.
 - **Storage:** Maintains uploaded dataset files and generated artifacts.
 
+---
+
+## Application Screenshots
+
+### Dashboard Overview
+
+![DataSphereAI Dashboard](docs/screenshots/dashboard-overview.png)
+
+### Analytics Dashboard
+
+![DataSphereAI Analytics Dashboard](docs/screenshots/analytics-dashboard.png)
+
+### AI-Powered Analytics Assistant
+
+![DataSphereAI AI Laboratory](docs/screenshots/ai-laboratory.png)
+
+### Executive Performance Dashboard
+
+![Executive Performance Dashboard](docs/images/reports-dashboard.png)
+
+### Revenue Performance Analytics
+
+![Revenue Performance Analytics](docs/images/revenue-analytics.png)
+
+### AI-Generated Executive Report
+
+![AI-Generated Executive Report](docs/images/executive-report.png)
 
 ---
 
@@ -181,11 +207,7 @@ Create your local environment file:
 Copy-Item .env.example .env
 ```
 
-Open `.env` and configure:
-
-- PostgreSQL database host, port, name, username, and password.
-- A secure application secret key.
-- Your Gemini API key using `GEMINI_API_KEY`.
+Open `.env` and configure the required PostgreSQL connection settings, application secret, and Gemini API key using the variable names expected by the backend configuration.
 
 **Important:** Never commit your `.env` file or expose your API keys.
 
@@ -233,7 +255,6 @@ Frontend:
 
 `http://localhost:8501`
 
-
 ---
 
 ## Project Structure
@@ -262,15 +283,22 @@ DataSphereAI/
 ├── alembic/
 │   └── versions/
 │
+├── docs/
+│   ├── images/
+│   └── screenshots/
+│
 ├── requirements/
 ├── scripts/
 ├── storage/
+├── tests/
 ├── .env.example
 ├── .gitignore
 ├── alembic.ini
 ├── requirements.txt
 └── README.md
 ```
+
+---
 
 ## Running Tests
 
@@ -279,6 +307,8 @@ Run the automated test suite from the project root:
 ```powershell
 python -m pytest
 ```
+
+---
 
 ## Future Improvements
 
@@ -289,11 +319,14 @@ python -m pytest
 - Add additional dashboard customization options.
 - Explore containerized deployment.
 
+---
+
 ## Author
 
 **DataSphereAI**
 
-GitHub Repository:  
+GitHub Repository:
+
 https://github.com/vetriventhanc/DataSphereAI
 
 ---
