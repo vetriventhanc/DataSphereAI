@@ -1,6 +1,11 @@
 import re
 import html
 import json
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
 import pandas as pd
 import plotly.express as px
 from io import BytesIO
@@ -357,9 +362,35 @@ def markdown_to_pdf_story(report, styles):
 
     return story
 
+def matplotlib_figure_to_pdf_image(fig, width=155 * mm):
+    """Convert a Matplotlib figure into a PDF-compatible image."""
 
+    image_buffer = BytesIO()
 
-def create_pdf_report(report, dataset_name, dataset_id, generated_at):
+    fig.savefig(
+        image_buffer,
+        format="png",
+        dpi=180,
+        bbox_inches="tight",
+        facecolor="white"
+    )
+
+    image_buffer.seek(0)
+
+    chart_image = Image(
+        image_buffer,
+        width=width,
+        height=90 * mm,
+        kind="proportional"
+    )
+
+    chart_image.hAlign = "CENTER"
+
+    plt.close(fig)
+
+    return chart_image
+
+def create_pdf_report(report, dataset_name, dataset_id, generated_at,visualization_data=None):
     """Create a professionally formatted executive summary PDF."""
 
     buffer = BytesIO()
@@ -600,7 +631,157 @@ def create_pdf_report(report, dataset_name, dataset_id, generated_at):
 
     story.extend(
         markdown_to_pdf_story(report, styles)
-    )   
+    )
+
+
+    # Add visual analytics to the executive PDF.
+    if isinstance(visualization_data, dict):
+        category_data = visualization_data.get(
+            "category_revenue", []
+        )
+        product_data = visualization_data.get(
+            "top_products_by_revenue", []
+        )
+        distribution_data = visualization_data.get(
+            "revenue_distribution", []
+        )
+        daily_data = visualization_data.get(
+            "daily_revenue", []
+        )
+
+        chart_sections = []
+
+        # 1. Revenue distribution
+        if distribution_data:
+            fig, ax = plt.subplots(figsize=(9, 4.5))
+
+            labels = [
+                item["range"] for item in distribution_data
+            ]
+            values = [
+                item["count"] for item in distribution_data
+            ]
+
+            ax.bar(
+                range(len(labels)),
+                values,
+                color="#2878B5"
+            )
+            ax.set_title("Revenue Distribution")
+            ax.set_xlabel("Revenue Range")
+            ax.set_ylabel("Number of Transactions")
+            ax.set_xticks(range(len(labels)))
+            ax.set_xticklabels(
+                labels,
+                rotation=45,
+                ha="right",
+                fontsize=7
+            )
+            ax.grid(axis="y", alpha=0.25)
+            fig.tight_layout()
+
+            chart_sections.append(
+                matplotlib_figure_to_pdf_image(fig)
+            )
+
+        # 2. Top products by revenue
+        if product_data:
+            fig, ax = plt.subplots(figsize=(9, 5))
+
+            products = [
+                item["product"] for item in product_data
+            ]
+            revenues = [
+                item["total_revenue"] for item in product_data
+            ]
+
+            ax.barh(
+                products[::-1],
+                revenues[::-1],
+                color="#159A80"
+            )
+            ax.set_title("Top Products by Revenue")
+            ax.set_xlabel("Revenue")
+            ax.grid(axis="x", alpha=0.25)
+            fig.tight_layout()
+
+            chart_sections.append(
+                matplotlib_figure_to_pdf_image(fig)
+            )
+
+        # 3. Category revenue contribution
+        if category_data:
+            fig, ax = plt.subplots(figsize=(9, 4.5))
+
+            categories = [
+                item["category"] for item in category_data
+            ]
+            contributions = [
+                item["revenue_contribution"]
+                for item in category_data
+            ]
+
+            ax.bar(
+                categories,
+                contributions,
+                color="#7456B8"
+            )
+            ax.set_title("Category Revenue Contribution")
+            ax.set_ylabel("Revenue Contribution (%)")
+            ax.tick_params(axis="x", rotation=25)
+            ax.grid(axis="y", alpha=0.25)
+            fig.tight_layout()
+
+            chart_sections.append(
+                matplotlib_figure_to_pdf_image(fig)
+            )
+
+        # 4. Daily revenue trend
+        if daily_data:
+            fig, ax = plt.subplots(figsize=(9, 4.5))
+
+            dates = [
+                item["date"] for item in daily_data
+            ]
+            revenues = [
+                item["revenue"] for item in daily_data
+            ]
+
+            ax.plot(
+                dates,
+                revenues,
+                marker="o",
+                markersize=3,
+                linewidth=1.5,
+                color="#2878B5"
+            )
+            ax.set_title("Daily Revenue Trend")
+            ax.set_xlabel("Date")
+            ax.set_ylabel("Revenue")
+            ax.tick_params(axis="x", rotation=45)
+            ax.grid(alpha=0.25)
+            fig.tight_layout()
+
+            chart_sections.append(
+                matplotlib_figure_to_pdf_image(fig)
+            )
+
+        if chart_sections:
+            story.append(PageBreak())
+
+            story.append(
+                Paragraph(
+                    "VISUAL ANALYTICS",
+                    styles["ReportTitle"]
+                )
+            )
+
+            story.append(Spacer(1, 12))
+
+            for chart in chart_sections:
+                story.append(chart)
+                story.append(Spacer(1, 16))
+
 
     # Footer and page numbers
     def add_page_footer(canvas, doc):
@@ -1662,6 +1843,16 @@ if report:
 
         try:
 
+            visualization_response = get_dataset_visualizations(
+                st.session_state["executive_report_dataset_id"]
+            )
+
+            visualization_data = (
+                visualization_response.get("data", {})
+                if visualization_response.get("success")
+                else {}
+            )
+
             pdf_bytes = create_pdf_report(
                 report=report,
                 dataset_name=st.session_state[
@@ -1673,6 +1864,7 @@ if report:
                 generated_at=st.session_state[
                     "executive_report_generated_at"
                 ],
+                visualization_data=visualization_data,
             )
 
             st.download_button(
