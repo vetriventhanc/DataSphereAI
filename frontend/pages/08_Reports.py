@@ -1,5 +1,6 @@
 import re
 import html
+import json
 import pandas as pd
 import plotly.express as px
 from io import BytesIO
@@ -1161,6 +1162,103 @@ def display_business_insights(dataset_id: str):
         "they do not by themselves indicate data errors or fraud. "
         "Revenue does not establish profit or profit margin."
     )
+
+    # Ask Gemini to interpret the backend-calculated findings.
+    st.markdown("#### Gemini Interpretation and Recommendations")
+    ai_result_key = f"business_insights_ai_{dataset_id}"
+
+    if st.button(
+        "✨ Generate AI Interpretation",
+        key=f"generate_business_ai_{dataset_id}",
+        type="primary",
+        use_container_width=True,
+    ):
+        
+        question = """
+Act as a senior Business Intelligence Analyst reviewing a retail dataset.
+
+Analyze only the calculated findings supplied in the DataSphereAI context.
+
+## Required response structure
+
+### 1. Executive Interpretation
+- Summarize the most important verified business metrics.
+- Identify the leading revenue category and highest-revenue product.
+- Distinguish revenue performance from transaction frequency.
+
+### 2. Evidence-Based Opportunities
+- Identify opportunities directly supported by the results.
+- Explain the numerical evidence behind each opportunity.
+- Clearly label possible opportunities as hypotheses requiring validation.
+
+### 3. Potential Business Risks
+- Explain revenue concentration using the actual percentages.
+- Discuss statistical revenue anomalies without assuming they are errors or fraud.
+- Identify limitations in the available dataset.
+
+### 4. Prioritized Recommendations
+Provide up to five practical recommendations.
+
+For each recommendation include:
+- Action: What should the business do?
+- Evidence: Which supplied metric supports it?
+- Expected benefit: What could improve?
+- Validation: How should the business evaluate the result?
+
+### 5. Data Limitations
+Explain what cannot be concluded from the supplied data.
+
+## Strict analytical rules
+
+1. Never invent numbers, trends, causes or business facts.
+2. Never confuse product order frequency with revenue contribution.
+3. Do not call a category underperforming without business targets,
+   cost data or additional context.
+4. Do not claim profitability or profit margins.
+5. Do not assume a currency.
+6. Do not assume customer behaviour or market demand.
+7. Treat IQR anomalies as statistical observations requiring investigation.
+8. A sample of 100 transactions does not establish long-term trends.
+9. Do not recommend increasing or reducing inventory without stock,
+   demand and operational data.
+10. Clearly distinguish verified facts, interpretations and hypotheses.
+
+Use professional, concise language suitable for management.
+Support every important conclusion with supplied numerical evidence.
+"""
+
+        try:
+            with st.spinner("Gemini is interpreting the business findings..."):
+                ai_response = api_client.post(
+                    "/api/v1/nlp/ask",
+                    {
+                        "question": question,
+                        "context": json.dumps(data, ensure_ascii=False, default=str),
+                    },
+                )
+
+            if ai_response and ai_response.get("success") is True:
+                ai_answer = ai_response.get("answer", "").strip()
+                if ai_answer:
+                    st.session_state[ai_result_key] = ai_answer
+                    st.success("AI interpretation generated successfully.")
+                else:
+                    st.error("Gemini returned an empty interpretation.")
+            else:
+                error_message = (
+                    ai_response.get("error", "Unknown API error")
+                    if ai_response
+                    else "No response received from the API."
+                )
+                st.error(f"AI interpretation failed: {error_message}")
+
+        except Exception as error:
+            st.error(f"Unable to generate AI interpretation: {error}")
+
+    ai_answer = st.session_state.get(ai_result_key)
+    if ai_answer:
+        st.markdown(ai_answer)
+
     st.divider()
 
 # Session State
@@ -1255,77 +1353,122 @@ else:
         # Generate Report
         # --------------------------------------------------
 
+        
         if generate_button:
 
             try:
 
                 with st.spinner(
-                    "Analyzing dataset and preparing report..."
+                    "Analyzing dataset and preparing executive report..."
                 ):
 
+                    
+                    # 1. Build existing dataset and EDA context.
                     dataset_context = build_dataset_context(
                         selected_dataset_id
                     )
 
+                    # 2. Retrieve calculated business insights.
+                    business_response = get_dataset_business_insights(
+                        selected_dataset_id
+                    )
+
+                    if (
+                        not business_response
+                        or business_response.get("success") is not True
+                    ):
+                        st.error(
+                            "Unable to retrieve calculated business insights."
+                        )
+                        st.stop()
+
+                    business_data = business_response.get("data", {})
+
+                    # 3. Limit context size while preserving both sources.
+                    business_context = json.dumps(
+                        business_data,
+                        ensure_ascii=False,
+                        default=str
+                    )
+
+                    dataset_context = dataset_context[:8500]
+                    business_context = business_context[:5500]
+
+                    complete_context = (
+                        "DATASET PROFILING AND EDA RESULTS:\n"
+                        f"{dataset_context}\n\n"
+                        "CALCULATED BUSINESS INSIGHTS:\n"
+                        f"{business_context}"
+                    )
+
+
                     question = """
-Act as a senior business intelligence analyst.
+Act as a senior Business Intelligence Analyst.
 
-Prepare a professional Executive Summary for the selected dataset.
+Prepare a professional management-ready Executive Summary.
 
-Organize the report using these sections:
+Use the following sections:
 
 1. EXECUTIVE OVERVIEW
    - Explain the dataset and its business purpose.
-   - Summarize its size and data quality.
+   - Summarize dataset size and data quality.
 
 2. KEY PERFORMANCE METRICS
-   - Highlight important numerical statistics.
-   - Include revenue, quantity, and pricing metrics where available.
+   - Include total transactions and revenue.
+   - Include average and median revenue where available.
+   - Include relevant quantity and pricing metrics.
 
 3. KEY ANALYTICAL FINDINGS
-   - Explain important numerical and categorical patterns.
-   - Interpret the strongest correlations.
-   - Discuss detected outliers.
+   - Explain numerical and categorical patterns.
+   - Interpret correlations without claiming causation.
+   - Discuss statistical anomalies.
 
 4. BUSINESS INSIGHTS
    - Identify five important findings.
-   - Support each finding with actual statistics.
+   - Include category-level revenue contribution.
+   - Include top products by revenue and order frequency.
+   - Support findings with actual numerical evidence.
 
 5. BUSINESS RECOMMENDATIONS
    - Provide five practical recommendations.
-   - Connect recommendations to the analytical evidence.
+   - Connect every recommendation to supplied evidence.
+   - Include validation methods where appropriate.
 
-6. DATA QUALITY ASSESSMENT
-   - Summarize missing values, duplicates, and data limitations.
+6. DATA QUALITY AND LIMITATIONS
+   - Explain missing values and duplicate records.
+   - Identify missing financial and operational information.
+   - Explain limitations of the available sample.
 
-Important requirements:
-- Use only the supplied dataset and EDA results.
+STRICT REQUIREMENTS:
+
+- Use only supplied dataset and calculated analysis results.
 - Never invent statistics or business facts.
+- Prefer calculated business insights when category revenue
+  and product revenue metrics are available.
+- Do not contradict supplied backend calculations.
+- Distinguish transaction frequency from revenue contribution.
 - Clearly distinguish correlation from causation.
-- Do not claim a category generates the highest revenue unless
-  category-level revenue calculations are supplied.
-- Explain when information is unavailable.
-- Do not assume a currency when the dataset does not specify one.
-- Write in professional language suitable for management.
-- Use clear headings, bullet points, and readable tables.
-- Never claim that a product has a high profit margin unless
-  profit-margin data is explicitly available.
-- When discussing premium products, use "higher-priced products"
-  instead of "high-margin products" unless margin data is supplied.
-- Do not infer profitability from revenue or unit price alone.  
+- Do not assume a currency.
+- Do not infer profitability or profit margins.
+- Do not label a category underperforming without business targets.
+- Statistical anomalies do not automatically indicate errors or fraud.
+- Do not assume market demand, seasonality or customer motivations.
+- Clearly identify unavailable information.
+- Use professional language and readable Markdown formatting.
 """
 
+                    
                     response = api_client.post(
                         "/api/v1/nlp/ask",
                         {
                             "question": question,
-                            "context": dataset_context,
+                            "context": complete_context,
                         },
                     )
 
                     if response and response.get("success") is True:
 
-                        report = response.get("answer", "")
+                        report = response.get("answer", "").strip()
 
                         if not report:
                             st.error("The AI returned an empty report.")
