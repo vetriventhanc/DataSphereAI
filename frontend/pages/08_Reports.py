@@ -8,6 +8,7 @@ from datetime import datetime
 
 import streamlit as st
 
+from pathlib import Path
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -21,6 +22,8 @@ from reportlab.platypus import (
     TableStyle,
     HRFlowable,
     KeepTogether,
+    PageBreak,
+    Image,
 )
 
 from frontend.services.api_client import api_client
@@ -73,12 +76,28 @@ def normalize_pdf_text(text):
     return text.encode("latin-1", errors="replace").decode("latin-1")
 
 
+
 def markdown_to_pdf_story(report, styles):
-    """Convert common Markdown elements into ReportLab components."""
+    """Convert Markdown content into professionally styled PDF elements."""
 
     story = []
     lines = report.splitlines()
     index = 0
+
+    available_width = A4[0] - 40 * mm
+
+    def format_inline(text):
+        text = html.escape(normalize_pdf_text(text))
+
+        text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
+        text = re.sub(r"\*(.*?)\*", r"<i>\1</i>", text)
+        text = re.sub(
+            r"`(.*?)`",
+            r"<font name='Courier'>\1</font>",
+            text,
+        )
+
+        return text
 
     while index < len(lines):
 
@@ -94,7 +113,10 @@ def markdown_to_pdf_story(report, styles):
 
             table_lines = []
 
-            while index < len(lines) and lines[index].strip().startswith("|"):
+            while (
+                index < len(lines)
+                and lines[index].strip().startswith("|")
+            ):
                 table_lines.append(lines[index].strip())
                 index += 1
 
@@ -107,7 +129,7 @@ def markdown_to_pdf_story(report, styles):
                     for cell in table_line.strip("|").split("|")
                 ]
 
-                # Ignore Markdown separator rows.
+                # Skip Markdown separator rows.
                 if all(
                     re.fullmatch(r"[-: ]+", cell or " ")
                     for cell in cells
@@ -117,21 +139,17 @@ def markdown_to_pdf_story(report, styles):
                 formatted_cells = []
 
                 for cell_index, cell in enumerate(cells):
-                    cell = html.escape(normalize_pdf_text(cell))
-                    cell = re.sub(
-                        r"\*\*(.*?)\*\*",
-                        r"<b>\1</b>",
-                        cell,
-                    )
+
+                    cell_content = format_inline(cell)
 
                     cell_style = (
                         styles["table_header_cell"]
-                        if len(rows) == 0
+                        if not rows
                         else styles["table_cell"]
                     )
 
                     formatted_cells.append(
-                        Paragraph(cell, cell_style)
+                        Paragraph(cell_content, cell_style)
                     )
 
                 rows.append(formatted_cells)
@@ -142,9 +160,10 @@ def markdown_to_pdf_story(report, styles):
 
                 for row in rows:
                     while len(row) < column_count:
-                        row.append(Paragraph("", styles["table_cell"]))
+                        row.append(
+                            Paragraph("", styles["table_cell"])
+                        )
 
-                available_width = A4[0] - 40 * mm
                 column_width = available_width / column_count
 
                 table = Table(
@@ -154,18 +173,70 @@ def markdown_to_pdf_story(report, styles):
                     hAlign="LEFT",
                 )
 
-                table.setStyle(
-                    TableStyle([
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#17365D")),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#D9E2F3")),
-                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                        ("TOPPADDING", (0, 0), (-1, -1), 6),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                    ])
-                )
+                table_commands = [
+                    (
+                        "BACKGROUND",
+                        (0, 0),
+                        (-1, 0),
+                        colors.HexColor("#17365D"),
+                    ),
+                    (
+                        "TEXTCOLOR",
+                        (0, 0),
+                        (-1, 0),
+                        colors.white,
+                    ),
+                    (
+                        "GRID",
+                        (0, 0),
+                        (-1, -1),
+                        0.4,
+                        colors.HexColor("#D9E2F3"),
+                    ),
+                    (
+                        "VALIGN",
+                        (0, 0),
+                        (-1, -1),
+                        "TOP",
+                    ),
+                    (
+                        "LEFTPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        7,
+                    ),
+                    (
+                        "RIGHTPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        7,
+                    ),
+                    (
+                        "TOPPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        7,
+                    ),
+                    (
+                        "BOTTOMPADDING",
+                        (0, 0),
+                        (-1, -1),
+                        7,
+                    ),
+                ]
+
+                for row_index in range(1, len(rows)):
+                    if row_index % 2 == 0:
+                        table_commands.append(
+                            (
+                                "BACKGROUND",
+                                (0, row_index),
+                                (-1, row_index),
+                                colors.HexColor("#F1F5F9"),
+                            )
+                        )
+
+                table.setStyle(TableStyle(table_commands))
 
                 story.append(Spacer(1, 6))
                 story.append(table)
@@ -176,12 +247,15 @@ def markdown_to_pdf_story(report, styles):
         # Main heading
         if line.startswith("# "):
 
-            heading = html.escape(
-                normalize_pdf_text(line[2:])
-            )
+            heading = format_inline(line[2:])
 
             story.append(
-                Paragraph(heading, styles["section_heading"])
+                KeepTogether([
+                    Paragraph(
+                        heading,
+                        styles["section_heading"],
+                    )
+                ])
             )
 
             index += 1
@@ -190,12 +264,13 @@ def markdown_to_pdf_story(report, styles):
         # Subheading
         if line.startswith("## "):
 
-            heading = html.escape(
-                normalize_pdf_text(line[3:])
-            )
+            heading = format_inline(line[3:])
 
             story.append(
-                Paragraph(heading, styles["subheading"])
+                Paragraph(
+                    heading,
+                    styles["subheading"],
+                )
             )
 
             index += 1
@@ -204,12 +279,13 @@ def markdown_to_pdf_story(report, styles):
         # Smaller heading
         if line.startswith("### "):
 
-            heading = html.escape(
-                normalize_pdf_text(line[4:])
-            )
+            heading = format_inline(line[4:])
 
             story.append(
-                Paragraph(heading, styles["small_heading"])
+                Paragraph(
+                    heading,
+                    styles["small_heading"],
+                )
             )
 
             index += 1
@@ -221,10 +297,10 @@ def markdown_to_pdf_story(report, styles):
             story.append(
                 HRFlowable(
                     width="100%",
-                    thickness=0.5,
-                    color=colors.HexColor("#D9E2F3"),
+                    thickness=0.7,
+                    color=colors.HexColor("#CBD5E1"),
                     spaceBefore=5,
-                    spaceAfter=8,
+                    spaceAfter=10,
                 )
             )
 
@@ -234,27 +310,11 @@ def markdown_to_pdf_story(report, styles):
         # Bullet points
         if line.startswith(("- ", "* ", "+ ")):
 
-            content = line[2:]
-
-            content = html.escape(
-                normalize_pdf_text(content)
-            )
-
-            content = re.sub(
-                r"\*\*(.*?)\*\*",
-                r"<b>\1</b>",
-                content,
-            )
-
-            content = re.sub(
-                r"`(.*?)`",
-                r"<font name='Courier'>\1</font>",
-                content,
-            )
+            content = format_inline(line[2:])
 
             story.append(
                 Paragraph(
-                    "- " + content,
+                    "&#8226;&nbsp;&nbsp;" + content,
                     styles["bullet"],
                 )
             )
@@ -263,26 +323,19 @@ def markdown_to_pdf_story(report, styles):
             continue
 
         # Numbered lists
-        numbered_match = re.match(r"^(\d+)[.)]\s+(.*)", line)
+        numbered_match = re.match(
+            r"^(\d+)[.)]\s+(.*)",
+            line,
+        )
 
         if numbered_match:
 
             number = numbered_match.group(1)
-            content = numbered_match.group(2)
-
-            content = html.escape(
-                normalize_pdf_text(content)
-            )
-
-            content = re.sub(
-                r"\*\*(.*?)\*\*",
-                r"<b>\1</b>",
-                content,
-            )
+            content = format_inline(numbered_match.group(2))
 
             story.append(
                 Paragraph(
-                    f"{number}. {content}",
+                    f"<b>{number}.</b>&nbsp;&nbsp;{content}",
                     styles["bullet"],
                 )
             )
@@ -291,35 +344,19 @@ def markdown_to_pdf_story(report, styles):
             continue
 
         # Normal paragraph
-        content = html.escape(
-            normalize_pdf_text(line)
-        )
-
-        content = re.sub(
-            r"\*\*(.*?)\*\*",
-            r"<b>\1</b>",
-            content,
-        )
-
-        content = re.sub(
-            r"\*(.*?)\*",
-            r"<i>\1</i>",
-            content,
-        )
-
-        content = re.sub(
-            r"`(.*?)`",
-            r"<font name='Courier'>\1</font>",
-            content,
-        )
+        content = format_inline(line)
 
         story.append(
-            Paragraph(content, styles["body"])
+            Paragraph(
+                content,
+                styles["body"],
+            )
         )
 
         index += 1
 
     return story
+
 
 
 def create_pdf_report(report, dataset_name, dataset_id, generated_at):
@@ -454,6 +491,23 @@ def create_pdf_report(report, dataset_name, dataset_id, generated_at):
 
     story = []
 
+    # DataSphereAI logo
+    logo_path = (
+        Path(__file__).resolve().parents[1]
+        / "assets"
+        / "datasphereai_logo.png"
+    )
+
+    if logo_path.exists():
+        logo = Image(
+            str(logo_path),
+            width=65 * mm,
+            height=65 * mm,
+        )
+        logo.hAlign = "CENTER"
+        story.append(logo)
+        story.append(Spacer(1, 12))
+
     # Report cover heading
     story.append(
         Paragraph(
@@ -468,6 +522,30 @@ def create_pdf_report(report, dataset_name, dataset_id, generated_at):
             styles["ReportSubtitle"],
         )
     )
+
+    story.append(
+    Spacer(1, 8)
+)
+
+    story.append(
+        HRFlowable(
+            width="65%",
+            thickness=2,
+            color=colors.HexColor("#245B8F"),
+            hAlign="CENTER",
+            spaceBefore=5,
+            spaceAfter=18,
+        )
+    )
+
+    story.append(
+        Paragraph(
+            "EXECUTIVE SUMMARY",
+            styles["ReportSubtitle"],
+        )
+    )
+
+    story.append(Spacer(1, 20))
 
     story.append(Spacer(1, 12))
 
@@ -517,9 +595,12 @@ def create_pdf_report(report, dataset_name, dataset_id, generated_at):
     story.append(metadata_table)
     story.append(Spacer(1, 18))
 
+    # Start the executive report on a new page.
+    story.append(PageBreak())
+
     story.extend(
         markdown_to_pdf_story(report, styles)
-    )
+    )   
 
     # Footer and page numbers
     def add_page_footer(canvas, doc):
